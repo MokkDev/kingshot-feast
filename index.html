@@ -40,6 +40,19 @@ button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
 .left{color:var(--muted);font-size:.9rem}
 .left b{color:var(--text)}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.lang{position:relative;flex-shrink:0}
+.lang summary{list-style:none;display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);user-select:none}
+.lang summary::-webkit-details-marker{display:none}
+.lang summary:focus-visible,.lang li button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.lang summary svg{width:18px;height:18px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round}
+.locale-code{font-size:.75rem;color:var(--muted);font-weight:600}
+.lang ul{position:absolute;right:0;top:calc(100% + 4px);z-index:5;margin:0;padding:4px;list-style:none;min-width:170px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+.lang li button{width:100%;display:flex;justify-content:space-between;gap:12px;border:0;background:none;padding:7px 10px;border-radius:6px;text-align:left}
+.lang li button:hover{background:var(--bg)}
+.lang li button[aria-current="true"]{color:var(--accent);font-weight:600}
+.lang li button span{color:var(--muted);font-size:.75rem}
+@media (max-width:480px){.locale-name{display:none}}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
 .chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:.9rem}
 .chip b{color:var(--accent)}
@@ -47,19 +60,19 @@ button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line
 </head>
 <body>
 <main>
-<h1>Kingshot Cooking Planner</h1>
-<p class="sub">Enter how many of each ingredient you have. The planner finds the set of meals that uses the most ingredients.</p>
+<div class="head"><h1 data-i18n="title">Kingshot Cooking Planner</h1><details class="lang" id="lang"><summary aria-label="Language: English" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path></svg><span class="locale-name">English</span><span class="locale-code">EN</span></summary><ul></ul></details></div>
+<p class="sub" data-i18n="sub">Enter how many of each ingredient you have. The planner finds the set of meals that uses the most ingredients.</p>
 
-<h2 style="margin-top:0">Your ingredients</h2>
+<h2 style="margin-top:0" data-i18n="h_ing">Your ingredients</h2>
 <div class="grid" id="ings"></div>
-<div class="bar"><button id="clear">Clear all</button></div>
+<div class="bar"><button id="clear" data-i18n="clear">Clear all</button></div>
 
-<h2>Best plan</h2>
+<h2 data-i18n="h_plan">Best plan</h2>
 <div class="sum" id="sum"></div>
 <div class="mgrid" id="meals" style="margin-top:12px"></div>
-<h2>Leftovers</h2>
+<h2 data-i18n="h_left">Leftovers</h2>
 <div class="left" id="left"></div>
-<h2>What's missing to use everything</h2>
+<h2 data-i18n="h_need">What's missing to use everything</h2>
 <div id="need"></div>
 </main>
 
@@ -131,33 +144,65 @@ function render(){
   for(const m in plan){meals+=plan[m];for(const k in MEALS[m].use)used[k]+=MEALS[m].use[k]*plan[m]}
   const total=ING.reduce((s,[k])=>s+inv[k],0),usedT=ING.reduce((s,[k])=>s+used[k],0);
   document.getElementById('sum').innerHTML=
-   `<div class="stat"><b>${meals}</b><span>meals cooked</span></div>`+
-   `<div class="stat"><b>${usedT}</b><span>ingredients used of ${total}</span></div>`+
-   `<div class="stat"><b>${total?Math.round(usedT/total*100):0}%</b><span>efficiency</span></div>`;
+   `<div class="stat"><b>${meals}</b><span>${t('meals')}</span></div>`+
+   `<div class="stat"><b>${usedT}</b><span>${t('used').replace('{total}',total)}</span></div>`+
+   `<div class="stat"><b>${total?Math.round(usedT/total*100):0}%</b><span>${t('eff')}</span></div>`;
   document.getElementById('meals').innerHTML=Object.keys(MEALS).map(m=>{
     const r=Object.entries(MEALS[m].use).map(([k,q])=>`${q}× ${NAME[k]}`).join(', ');
     return `<div class="card meal ${plan[m]?'':'zero'}"><div class="top"><div class="ph wide">${pic('m',m)}</div><div><div class="name" style="text-align:left">${MEALS[m].name}</div><div class="rec">${r}</div></div><div class="cnt">${plan[m]}</div></div></div>`}).join('');
   const lf=ING.map(([k,n])=>[n,inv[k]-used[k]]).filter(x=>x[1]>0);
-  document.getElementById('left').innerHTML=lf.length?lf.map(([n,v])=>`${n}: <b>${v}</b>`).join(' &nbsp;·&nbsp; '):'Nothing left over.';
+  document.getElementById('left').innerHTML=lf.length?lf.map(([n,v])=>`${n}: <b>${v}</b>`).join(' &nbsp;·&nbsp; '):t('none');
   const z=solveZero(),nd=ING.filter(([k])=>z.need[k]>0),nEl=document.getElementById('need');
-  if(!total)nEl.innerHTML='<div class="left">Enter your ingredients to see what is missing.</div>';
-  else if(!nd.length)nEl.innerHTML='<div class="left">Nothing missing: your current plan above already uses everything.</div>';
+  if(!total)nEl.innerHTML=`<div class="left">${t('enter')}</div>`;
+  else if(!nd.length)nEl.innerHTML=`<div class="left">${t('ok')}</div>`;
   else{
     const sum=nd.reduce((s,[k])=>s+z.need[k],0);
     const cook=Object.keys(MEALS).filter(m=>z.plan[m]>0).map(m=>`${z.plan[m]}× ${MEALS[m].name}`).join(', ');
-    nEl.innerHTML=`<div class="left">Get <b>${sum}</b> more in total (the minimum) to use everything:</div><div class="chips">${nd.map(([k,n])=>`<span class="chip">${n} <b>+${z.need[k]}</b></span>`).join('')}</div><div class="left">Then cook: <b>${cook}</b></div>`;
+    nEl.innerHTML=`<div class="left">${t('get').replace('{n}','<b>'+sum+'</b>')}</div><div class="chips">${nd.map(([k,n])=>`<span class="chip">${n} <b>+${z.need[k]}</b></span>`).join('')}</div><div class="left">${t('cook')} <b>${cook}</b></div>`;
   }
   try{localStorage.setItem('ks-cook',JSON.stringify(inv))}catch(e){}
 }
 
 const box=document.getElementById('ings');
-box.innerHTML=ING.map(([k,n])=>`<div class="card"><div class="ph">${pic('i',k)}</div><div class="name">${n}</div><input type="number" inputmode="numeric" min="0" step="1" id="i-${k}"></div>`).join('');
+box.innerHTML=ING.map(([k,n])=>`<div class="card"><div class="ph">${pic('i',k)}</div><div class="name" id="nm-${k}">${n}</div><input type="number" inputmode="numeric" min="0" step="1" id="i-${k}"></div>`).join('');
 ING.forEach(([k])=>{
   const el=document.getElementById('i-'+k);el.value=inv[k]||'';el.placeholder='0';
   el.addEventListener('input',()=>{inv[k]=Math.max(0,Math.floor(Number(el.value))||0);render()});
 });
 document.getElementById('clear').onclick=()=>{ING.forEach(([k])=>{inv[k]=0;document.getElementById('i-'+k).value=''});render()};
-render();
+const I18N={"en":{"title":"Kingshot Cooking Planner","sub":"Enter how many of each ingredient you have. The planner finds the set of meals that uses the most ingredients.","h_ing":"Your ingredients","clear":"Clear all","h_plan":"Best plan","h_left":"Leftovers","h_need":"What's missing to use everything","meals":"meals cooked","used":"ingredients used of {total}","eff":"efficiency","none":"Nothing left over.","enter":"Enter your ingredients to see what is missing.","ok":"Nothing missing: your current plan above already uses everything.","get":"Get {n} more in total (the minimum) to use everything:","cook":"Then cook:","lang":"Language","n":["Butter","Seasonings","Water","Milk","Egg","Flour","Turkey","Potato","Pumpkin","Green Beans","Cranberries","Corn"],"m":["Roast Turkey","Roasted Corn","Pumpkin Cheesecake","Bean Casserole","Cranberry Bread","Mashed Potato"]},"tr":{"title":"Kingshot Yemek Planlayıcı","sub":"Elinizdeki her malzemenin miktarını girin. Planlayıcı, en çok malzemeyi kullanan yemek kombinasyonunu bulur.","h_ing":"Malzemeleriniz","clear":"Hepsini temizle","h_plan":"En iyi plan","h_left":"Artanlar","h_need":"Hepsini kullanmak için eksikler","meals":"pişirilen yemek","used":"{total} malzemeden kullanılan","eff":"verimlilik","none":"Artan bir şey yok.","enter":"Nelerin eksik olduğunu görmek için malzemelerinizi girin.","ok":"Eksik yok: yukarıdaki plan zaten her şeyi kullanıyor.","get":"Hepsini kullanmak için toplamda {n} malzeme daha edinin (asgari):","cook":"Sonra şunları pişirin:","lang":"Dil","n":["Tereyağı","Baharat","Su","Süt","Yumurta","Un","Hindi","Patates","Balkabağı","Yeşil fasulye","Kızılcık","Mısır"],"m":["Fırında Hindi","Közlenmiş Mısır","Balkabaklı Cheesecake","Fasulye Güveci","Kızılcıklı Ekmek","Patates Püresi"]},"pt":{"title":"Planeador de Culinária Kingshot","sub":"Introduza a quantidade de cada ingrediente que tem. O planeador encontra o conjunto de refeições que usa mais ingredientes.","h_ing":"Os seus ingredientes","clear":"Limpar tudo","h_plan":"Melhor plano","h_left":"Sobras","h_need":"O que falta para usar tudo","meals":"refeições cozinhadas","used":"ingredientes usados de {total}","eff":"eficiência","none":"Não sobra nada.","enter":"Introduza os seus ingredientes para ver o que falta.","ok":"Não falta nada: o plano acima já usa tudo.","get":"Arranje mais {n} no total (o mínimo) para usar tudo:","cook":"Depois cozinhe:","lang":"Idioma","n":["Manteiga","Temperos","Água","Leite","Ovo","Farinha","Peru","Batata","Abóbora","Feijão-verde","Arandos vermelhos","Milho"],"m":["Peru Assado","Milho Assado","Cheesecake de Abóbora","Caçarola de Feijão-verde","Pão de Arando","Puré de Batata"]},"hi":{"title":"Kingshot कुकिंग प्लानर","sub":"आपके पास हर सामग्री कितनी है, दर्ज करें। प्लानर ऐसे व्यंजनों का सेट खोजता है जिनमें सबसे ज़्यादा सामग्री इस्तेमाल हो।","h_ing":"आपकी सामग्री","clear":"सब साफ़ करें","h_plan":"सबसे अच्छी योजना","h_left":"बची हुई सामग्री","h_need":"सब कुछ इस्तेमाल करने के लिए क्या कम है","meals":"व्यंजन बनेंगे","used":"{total} में से इस्तेमाल हुई सामग्री","eff":"दक्षता","none":"कुछ भी नहीं बचा।","enter":"क्या कम है यह देखने के लिए अपनी सामग्री दर्ज करें।","ok":"कुछ भी कम नहीं है: ऊपर की योजना में पहले से सब इस्तेमाल हो रहा है।","get":"सब कुछ इस्तेमाल करने के लिए कुल मिलाकर {n} और सामग्री जुटाएँ (न्यूनतम):","cook":"फिर ये बनाएँ:","lang":"भाषा","n":["मक्खन","मसाले","पानी","दूध","अंडा","आटा","टर्की","आलू","कद्दू","हरी फलियाँ","क्रैनबेरी","मक्का"],"m":["रोस्ट टर्की","भुना मक्का","कद्दू चीज़केक","बीन कैसरोल","क्रैनबेरी ब्रेड","मैश किए आलू"]},"ko":{"title":"Kingshot 요리 플래너","sub":"가지고 있는 재료의 수량을 입력하세요. 가장 많은 재료를 사용하는 요리 조합을 찾아 드립니다.","h_ing":"내 재료","clear":"모두 지우기","h_plan":"최적 계획","h_left":"남은 재료","h_need":"모두 사용하려면 부족한 재료","meals":"조리할 요리","used":"{total}개 중 사용한 재료","eff":"효율","none":"남는 재료가 없습니다.","enter":"부족한 재료를 보려면 재료를 입력하세요.","ok":"부족한 재료가 없습니다. 위 계획이 이미 모든 재료를 사용합니다.","get":"모두 사용하려면 총 {n}개를 더 구하세요 (최소):","cook":"그다음 요리:","lang":"언어","n":["버터","향신료","물","우유","달걀","밀가루","칠면조","감자","호박","껍질콩","크랜베리","옥수수"],"m":["칠면조 구이","구운 옥수수","호박 치즈케이크","콩 캐서롤","크랜베리 빵","으깬 감자"]},"pl":{"title":"Planer gotowania Kingshot","sub":"Wpisz, ile masz każdego składnika. Planer znajdzie zestaw dań, który zużyje jak najwięcej składników.","h_ing":"Twoje składniki","clear":"Wyczyść wszystko","h_plan":"Najlepszy plan","h_left":"Pozostałe","h_need":"Czego brakuje, by zużyć wszystko","meals":"ugotowanych dań","used":"zużytych składników z {total}","eff":"wydajność","none":"Nic nie zostaje.","enter":"Wpisz składniki, aby zobaczyć, czego brakuje.","ok":"Niczego nie brakuje: powyższy plan już zużywa wszystko.","get":"Zdobądź łącznie {n} więcej (minimum), aby zużyć wszystko:","cook":"Następnie ugotuj:","lang":"Język","n":["Masło","Przyprawy","Woda","Mleko","Jajko","Mąka","Indyk","Ziemniak","Dynia","Fasolka szparagowa","Żurawina","Kukurydza"],"m":["Pieczony indyk","Pieczona kukurydza","Sernik dyniowy","Zapiekanka fasolowa","Chleb żurawinowy","Puree ziemniaczane"]},"no":{"title":"Kingshot matplanlegger","sub":"Skriv inn hvor mye du har av hver ingrediens. Planleggeren finner settet med retter som bruker flest ingredienser.","h_ing":"Dine ingredienser","clear":"Tøm alt","h_plan":"Beste plan","h_left":"Rester","h_need":"Hva som mangler for å bruke alt","meals":"retter laget","used":"ingredienser brukt av {total}","eff":"effektivitet","none":"Ingenting til overs.","enter":"Skriv inn ingrediensene dine for å se hva som mangler.","ok":"Ingenting mangler: planen over bruker allerede alt.","get":"Skaff {n} til til sammen (minimum) for å bruke alt:","cook":"Lag deretter:","lang":"Språk","n":["Smør","Krydder","Vann","Melk","Egg","Mel","Kalkun","Potet","Gresskar","Grønne bønner","Tranebær","Mais"],"m":["Stekt kalkun","Stekt mais","Gresskarostekake","Bønnegrateng","Tranebærbrød","Potetmos"]},"fr":{"title":"Planificateur de cuisine Kingshot","sub":"Saisissez la quantité de chaque ingrédient que vous avez. Le planificateur trouve l'ensemble de plats qui utilise le plus d'ingrédients.","h_ing":"Vos ingrédients","clear":"Tout effacer","h_plan":"Meilleur plan","h_left":"Restes","h_need":"Ce qui manque pour tout utiliser","meals":"plats cuisinés","used":"ingrédients utilisés sur {total}","eff":"efficacité","none":"Il ne reste rien.","enter":"Saisissez vos ingrédients pour voir ce qui manque.","ok":"Rien ne manque : le plan ci-dessus utilise déjà tout.","get":"Procurez-vous {n} de plus au total (minimum) pour tout utiliser :","cook":"Cuisinez ensuite :","lang":"Langue","n":["Beurre","Épices","Eau","Lait","Œuf","Farine","Dinde","Pomme de terre","Citrouille","Haricots verts","Canneberges","Maïs"],"m":["Dinde rôtie","Maïs rôti","Cheesecake à la citrouille","Gratin de haricots","Pain aux canneberges","Purée de pommes de terre"]}};
+const NATIVE={"en": "English", "tr": "Türkçe", "pt": "Português", "hi": "हिन्दी", "ko": "한국어", "pl": "Polski", "no": "Norsk", "fr": "Français"};
+let L=I18N.en;
+const t=k=>L[k]||I18N.en[k];
+function updLang(c){
+  const d=document.getElementById('lang'),sm=d.querySelector('summary');
+  sm.setAttribute('aria-label',L.lang+': '+NATIVE[c]);
+  sm.querySelector('.locale-name').textContent=NATIVE[c];
+  sm.querySelector('.locale-code').textContent=c.toUpperCase();
+  d.querySelectorAll('li button').forEach(b=>b.setAttribute('aria-current',b.dataset.c===c?'true':'false'));
+}
+function setLang(c){
+  if(!I18N[c])c='en';
+  L=I18N[c];
+  ING.forEach((e,i)=>{e[1]=L.n[i];NAME[e[0]]=e[1];const el=document.getElementById('nm-'+e[0]);if(el)el.textContent=e[1]});
+  Object.keys(MEALS).forEach((m,i)=>MEALS[m].name=L.m[i]);
+  document.querySelectorAll('[data-i18n]').forEach(el=>el.textContent=t(el.dataset.i18n));
+  document.documentElement.lang=c;document.title=L.title;
+  updLang(c);
+  try{localStorage.setItem('ks-lang',c)}catch(e){}
+  render();
+}
+(function(){
+  const d=document.getElementById('lang'),sm=d.querySelector('summary');
+  d.querySelector('ul').innerHTML=Object.keys(NATIVE).map(c=>`<li><button type="button" data-c="${c}">${NATIVE[c]}<span>${c.toUpperCase()}</span></button></li>`).join('');
+  d.addEventListener('toggle',()=>sm.setAttribute('aria-expanded',d.open));
+  d.querySelector('ul').addEventListener('click',e=>{const b=e.target.closest('button');if(b){setLang(b.dataset.c);d.open=false;sm.focus()}});
+  document.addEventListener('click',e=>{if(!d.contains(e.target))d.open=false});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&d.open){d.open=false;sm.focus()}});
+  let c=null;try{c=localStorage.getItem('ks-lang')}catch(e){}
+  if(!c){const n=(navigator.language||'en').slice(0,2).toLowerCase();c=n==='nb'||n==='nn'?'no':n}
+  setLang(c);
+})();
 </script>
 </body>
 </html>
