@@ -40,6 +40,13 @@ button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
 .left{color:var(--muted);font-size:.9rem}
 .left b{color:var(--text)}
+.cap::first-letter{text-transform:uppercase}
+.strats{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:8px}
+.strat{align-items:stretch;text-align:left;gap:4px}
+.strat h3{margin:0 0 4px;font-size:1rem;color:var(--accent)}
+.dayrow{flex-wrap:wrap;display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.dayrow input{width:90px}
+.dayrow select{font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);max-width:100%}
 .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .lang{position:relative;flex-shrink:0}
 .lang summary{list-style:none;display:flex;align-items:center;gap:6px;cursor:pointer;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);user-select:none}
@@ -67,18 +74,22 @@ button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line
 <div class="grid" id="ings"></div>
 <div class="bar"><button id="clear" data-i18n="clear">Clear all</button></div>
 
-<h2 data-i18n="h_plan">Best plan</h2>
+<h2 data-i18n="h_plan">What to cook now</h2>
 <div class="sum" id="sum"></div>
 <div class="mgrid" id="meals" style="margin-top:12px"></div>
 <h2 data-i18n="h_left">Leftovers</h2>
 <div class="left" id="left"></div>
 <h2 data-i18n="h_need">What's missing to use everything</h2>
 <div id="need"></div>
+<h2 data-i18n="h_day">Daily plan</h2>
+<p class="left" data-i18n="day_sub" style="margin:0 0 10px">Two ways to spend your requests. Numbers show now → after getting the ingredients.</p>
+<div class="dayrow"><label for="dailyN" class="left" data-i18n="daily">Requests left today</label><input type="number" id="dailyN" min="0" max="200" step="1"></div>
+<div id="day"></div>
 </main>
 
 <script>
 const PH='<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="M21 16l-5-5-8 8"/></svg>';
-const ING=[['butter','Butter'],['seasonings','Seasonings'],['water','Water'],['milk','Milk'],['egg','Egg'],['flour','Flour'],['turkey','Turkey'],['potato','Potato'],['pumpkin','Pumpkin'],['beans','Green Beans'],['cranberries','Cranberries'],['corn','Corn']];
+const ING=[['butter','Butter'],['seasonings','Seasonings'],['water','Water'],['milk','Milk'],['egg','Egg'],['flour','Flour'],['turkey','Turkey'],['potato','Potato'],['pumpkin','Pumpkin'],['corn','Corn'],['beans','Green Beans'],['cranberries','Cranberries']];
 const MEALS={
  turkey:{name:'Roast Turkey',use:{butter:1,seasonings:1,turkey:2}},
  corn:{name:'Roasted Corn',use:{egg:1,flour:1,corn:2}},
@@ -137,6 +148,70 @@ function solveZero(){
   return {plan,need};
 }
 
+// Best way to spend D new ingredients: most meals for the fewest picks.
+function solveDaily(D){
+  const w=Math.ceil(D/4)+2,gs=[];
+  GROUPS.forEach(g=>{
+    const [a,b,c]=g;
+    const rab=inv[shared(a,b)],rbc=inv[shared(b,c)],rca=inv[shared(c,a)],oa=inv[own(a)],ob=inv[own(b)],oc=inv[own(c)];
+    const lim=D+4,best=[];
+    const put=(xa,xb,xc,cost)=>{
+      const M=xa+xb+xc,sq=xa*xa+xb*xb+xc*xc;
+      if(!best[M]||cost<best[M].cost||(cost===best[M].cost&&sq<best[M].sq))best[M]={cost,sq,x:{[a]:xa,[b]:xb,[c]:xc}};
+    };
+    // Cost never decreases as a count grows, so each loop stops once the budget is exceeded.
+    for(let xa=0;;xa++){
+      const ca=Math.max(0,2*xa-oa);if(ca>lim)break;
+      for(let xb=0;;xb++){
+        const cab=ca+Math.max(0,2*xb-ob)+Math.max(0,xa+xb-rab);if(cab>lim)break;
+        // start where the third count's cost begins to rise: lower counts are dominated
+        let xc=Math.min(Math.floor(oc/2),Math.max(0,rbc-xb),Math.max(0,rca-xa));
+        for(;;xc++){
+          const cost=cab+Math.max(0,2*xc-oc)+Math.max(0,xb+xc-rbc)+Math.max(0,xc+xa-rca);
+          if(cost>lim)break;
+          put(xa,xb,xc,cost);
+        }
+      }
+    }
+    for(let M=best.length-2;M>=0;M--){const n=best[M+1];if(n&&(!best[M]||n.cost<best[M].cost))best[M]=n}
+    gs.push(best);
+  });
+  const [g1,g2]=gs,tot=[];
+  for(let T=0;T<g1.length+g2.length;T++){
+    let mc=null;
+    for(let m1=0;m1<g1.length;m1++){const p=g1[m1],q=g2[T-m1];if(p&&q){const c=p.cost+q.cost;if(!mc||c<mc.c)mc={c,p,q}}}
+    if(mc)tot[T]=mc;
+  }
+  let T=-1;tot.forEach((v,i)=>{if(v&&v.c<=D)T=i});
+  const sel=tot[T],nxt=tot[T+1];
+  const plan=Object.assign({},sel.p.x,sel.q.x);
+  const use={};ING.forEach(([k])=>use[k]=0);
+  let meals=0;
+  for(const m in plan){meals+=plan[m];for(const k in MEALS[m].use)use[k]+=MEALS[m].use[k]*plan[m]}
+  const need={};ING.forEach(([k])=>need[k]=Math.max(0,use[k]-inv[k]));
+  return {need,meals,spare:D-sel.c,extra:nxt?nxt.c-D:null};
+}
+
+// Spend D new ingredients to close the gap to a fully usable stock first,
+// then add whole-meal bundles (which keep the stock balanced).
+function solveBalance(D){
+  const bak={...inv},z=solveZero();
+  let G=0;ING.forEach(([k])=>G+=z.need[k]);
+  const add={},rn={...z.need};ING.forEach(([k])=>add[k]=0);
+  const meals=()=>GROUPS.reduce((a,g)=>{const p=solveGroup(g);return a+g.reduce((q,m)=>q+p[m],0)},0);
+  const first=Math.min(D,G);
+  for(let i=0;i<first;i++){
+    let bk=null,bm=-1;
+    ING.forEach(([k])=>{if(rn[k]>0){inv[k]++;const m=meals();inv[k]--;if(m>bm||(m===bm&&rn[k]>rn[bk])){bm=m;bk=k}}});
+    inv[bk]++;add[bk]++;rn[bk]--;
+  }
+  const R=D-first,nb=Math.floor(R/4),keys=Object.keys(MEALS);
+  for(let i=0;i<nb;i++)for(const k in MEALS[keys[i%keys.length]].use){const q=MEALS[keys[i%keys.length]].use[k];inv[k]+=q;add[k]+=q}
+  const total=meals();
+  ING.forEach(([k])=>inv[k]=bak[k]);
+  return {need:add,meals:total,spare:R-4*nb,extra:null};
+}
+
 function render(){
   const plan=Object.assign({},...GROUPS.map(solveGroup));
   const used={};ING.forEach(([k])=>used[k]=0);
@@ -160,6 +235,26 @@ function render(){
     const cook=Object.keys(MEALS).filter(m=>z.plan[m]>0).map(m=>`${z.plan[m]}× ${MEALS[m].name}`).join(', ');
     nEl.innerHTML=`<div class="left">${t('get').replace('{n}','<b>'+sum+'</b>')}</div><div class="chips">${nd.map(([k,n])=>`<span class="chip">${n} <b>+${z.need[k]}</b></span>`).join('')}</div><div class="left">${t('cook')} <b>${cook}</b></div>`;
   }
+  const dEl=document.getElementById('day');
+  if(!DAILY)dEl.innerHTML='';
+  else{
+    const card=(r,title,desc)=>{
+      const items=ING.filter(([k])=>r.need[k]>0);
+      const bak={...inv};ING.forEach(([k])=>inv[k]+=r.need[k]);
+      const z2=solveZero();ING.forEach(([k])=>inv[k]=bak[k]);
+      const tot2=total+items.reduce((a,[k])=>a+r.need[k],0),e1=total?Math.round(usedT/total*100):0,e2=tot2?Math.round(4*r.meals/tot2*100):0;
+      const nd2=ING.filter(([k])=>z2.need[k]>0),s2=nd2.reduce((a,[k])=>a+z2.need[k],0);
+      const chips=(l,src)=>`<div class="chips">${l.map(([k,n])=>`<span class="chip">${n} <b>+${src[k]}</b></span>`).join('')}</div>`;
+      return `<div class="card strat"><h3>${title}</h3><div class="rec">${desc}</div>`+
+        (items.length?`<div class="left"><b>${t('gett')}</b></div>`+chips(items,r.need):'')+
+        `<div class="left">${t('after').replace('{from}',meals).replace('{to}',r.meals).replace('{d}',r.meals-meals)}</div>`+
+        `<div class="left cap">${t('eff')}: <b>${e1}% → ${e2}%</b></div>`+
+        (r.spare>0?`<div class="left">${t('spare').replace('{n}',r.spare)}</div>`:'')+
+        (r.extra!=null&&r.extra>0?`<div class="left">${t('next').replace('{n}',r.extra)}</div>`:'')+
+        (nd2.length?`<div class="left">${t('need2').replace('{n}','<b>'+s2+'</b>')}</div>`+chips(nd2,z2.need):`<div class="left">${t('ok2')}</div>`)+`</div>`;
+    };
+    dEl.innerHTML=`<div class="strats">${card(solveBalance(DAILY),t('m_bal'),t('d_bal'))}${card(solveDaily(DAILY),t('m_max'),t('d_max'))}</div>`;
+  }
   try{localStorage.setItem('ks-cook',JSON.stringify(inv))}catch(e){}
 }
 
@@ -170,7 +265,10 @@ ING.forEach(([k])=>{
   el.addEventListener('input',()=>{inv[k]=Math.max(0,Math.floor(Number(el.value))||0);render()});
 });
 document.getElementById('clear').onclick=()=>{ING.forEach(([k])=>{inv[k]=0;document.getElementById('i-'+k).value=''});render()};
-const I18N={"en":{"title":"Kingshot Cooking Planner","sub":"Enter how many of each ingredient you have. The planner finds the set of meals that uses the most ingredients.","h_ing":"Your ingredients","clear":"Clear all","h_plan":"Best plan","h_left":"Leftovers","h_need":"What's missing to use everything","meals":"meals cooked","used":"ingredients used of {total}","eff":"efficiency","none":"Nothing left over.","enter":"Enter your ingredients to see what is missing.","ok":"Nothing missing: your current plan above already uses everything.","get":"Get {n} more in total (the minimum) to use everything:","cook":"Then cook:","lang":"Language","n":["Butter","Seasonings","Water","Milk","Egg","Flour","Turkey","Potato","Pumpkin","Green Beans","Cranberries","Corn"],"m":["Roast Turkey","Roasted Corn","Pumpkin Cheesecake","Bean Casserole","Cranberry Bread","Mashed Potato"]},"tr":{"title":"Kingshot Yemek Planlayıcı","sub":"Elinizdeki her malzemenin miktarını girin. Planlayıcı, en çok malzemeyi kullanan yemek kombinasyonunu bulur.","h_ing":"Malzemeleriniz","clear":"Hepsini temizle","h_plan":"En iyi plan","h_left":"Artanlar","h_need":"Hepsini kullanmak için eksikler","meals":"pişirilen yemek","used":"{total} malzemeden kullanılan","eff":"verimlilik","none":"Artan bir şey yok.","enter":"Nelerin eksik olduğunu görmek için malzemelerinizi girin.","ok":"Eksik yok: yukarıdaki plan zaten her şeyi kullanıyor.","get":"Hepsini kullanmak için toplamda {n} malzeme daha edinin (asgari):","cook":"Sonra şunları pişirin:","lang":"Dil","n":["Tereyağı","Baharat","Su","Süt","Yumurta","Un","Hindi","Patates","Balkabağı","Yeşil fasulye","Kızılcık","Mısır"],"m":["Fırında Hindi","Közlenmiş Mısır","Balkabaklı Cheesecake","Fasulye Güveci","Kızılcıklı Ekmek","Patates Püresi"]},"pt":{"title":"Planeador de Culinária Kingshot","sub":"Introduza a quantidade de cada ingrediente que tem. O planeador encontra o conjunto de refeições que usa mais ingredientes.","h_ing":"Os seus ingredientes","clear":"Limpar tudo","h_plan":"Melhor plano","h_left":"Sobras","h_need":"O que falta para usar tudo","meals":"refeições cozinhadas","used":"ingredientes usados de {total}","eff":"eficiência","none":"Não sobra nada.","enter":"Introduza os seus ingredientes para ver o que falta.","ok":"Não falta nada: o plano acima já usa tudo.","get":"Arranje mais {n} no total (o mínimo) para usar tudo:","cook":"Depois cozinhe:","lang":"Idioma","n":["Manteiga","Temperos","Água","Leite","Ovo","Farinha","Peru","Batata","Abóbora","Feijão-verde","Arandos vermelhos","Milho"],"m":["Peru Assado","Milho Assado","Cheesecake de Abóbora","Caçarola de Feijão-verde","Pão de Arando","Puré de Batata"]},"hi":{"title":"Kingshot कुकिंग प्लानर","sub":"आपके पास हर सामग्री कितनी है, दर्ज करें। प्लानर ऐसे व्यंजनों का सेट खोजता है जिनमें सबसे ज़्यादा सामग्री इस्तेमाल हो।","h_ing":"आपकी सामग्री","clear":"सब साफ़ करें","h_plan":"सबसे अच्छी योजना","h_left":"बची हुई सामग्री","h_need":"सब कुछ इस्तेमाल करने के लिए क्या कम है","meals":"व्यंजन बनेंगे","used":"{total} में से इस्तेमाल हुई सामग्री","eff":"दक्षता","none":"कुछ भी नहीं बचा।","enter":"क्या कम है यह देखने के लिए अपनी सामग्री दर्ज करें।","ok":"कुछ भी कम नहीं है: ऊपर की योजना में पहले से सब इस्तेमाल हो रहा है।","get":"सब कुछ इस्तेमाल करने के लिए कुल मिलाकर {n} और सामग्री जुटाएँ (न्यूनतम):","cook":"फिर ये बनाएँ:","lang":"भाषा","n":["मक्खन","मसाले","पानी","दूध","अंडा","आटा","टर्की","आलू","कद्दू","हरी फलियाँ","क्रैनबेरी","मक्का"],"m":["रोस्ट टर्की","भुना मक्का","कद्दू चीज़केक","बीन कैसरोल","क्रैनबेरी ब्रेड","मैश किए आलू"]},"ko":{"title":"Kingshot 요리 플래너","sub":"가지고 있는 재료의 수량을 입력하세요. 가장 많은 재료를 사용하는 요리 조합을 찾아 드립니다.","h_ing":"내 재료","clear":"모두 지우기","h_plan":"최적 계획","h_left":"남은 재료","h_need":"모두 사용하려면 부족한 재료","meals":"조리할 요리","used":"{total}개 중 사용한 재료","eff":"효율","none":"남는 재료가 없습니다.","enter":"부족한 재료를 보려면 재료를 입력하세요.","ok":"부족한 재료가 없습니다. 위 계획이 이미 모든 재료를 사용합니다.","get":"모두 사용하려면 총 {n}개를 더 구하세요 (최소):","cook":"그다음 요리:","lang":"언어","n":["버터","향신료","물","우유","달걀","밀가루","칠면조","감자","호박","껍질콩","크랜베리","옥수수"],"m":["칠면조 구이","구운 옥수수","호박 치즈케이크","콩 캐서롤","크랜베리 빵","으깬 감자"]},"pl":{"title":"Planer gotowania Kingshot","sub":"Wpisz, ile masz każdego składnika. Planer znajdzie zestaw dań, który zużyje jak najwięcej składników.","h_ing":"Twoje składniki","clear":"Wyczyść wszystko","h_plan":"Najlepszy plan","h_left":"Pozostałe","h_need":"Czego brakuje, by zużyć wszystko","meals":"ugotowanych dań","used":"zużytych składników z {total}","eff":"wydajność","none":"Nic nie zostaje.","enter":"Wpisz składniki, aby zobaczyć, czego brakuje.","ok":"Niczego nie brakuje: powyższy plan już zużywa wszystko.","get":"Zdobądź łącznie {n} więcej (minimum), aby zużyć wszystko:","cook":"Następnie ugotuj:","lang":"Język","n":["Masło","Przyprawy","Woda","Mleko","Jajko","Mąka","Indyk","Ziemniak","Dynia","Fasolka szparagowa","Żurawina","Kukurydza"],"m":["Pieczony indyk","Pieczona kukurydza","Sernik dyniowy","Zapiekanka fasolowa","Chleb żurawinowy","Puree ziemniaczane"]},"no":{"title":"Kingshot matplanlegger","sub":"Skriv inn hvor mye du har av hver ingrediens. Planleggeren finner settet med retter som bruker flest ingredienser.","h_ing":"Dine ingredienser","clear":"Tøm alt","h_plan":"Beste plan","h_left":"Rester","h_need":"Hva som mangler for å bruke alt","meals":"retter laget","used":"ingredienser brukt av {total}","eff":"effektivitet","none":"Ingenting til overs.","enter":"Skriv inn ingrediensene dine for å se hva som mangler.","ok":"Ingenting mangler: planen over bruker allerede alt.","get":"Skaff {n} til til sammen (minimum) for å bruke alt:","cook":"Lag deretter:","lang":"Språk","n":["Smør","Krydder","Vann","Melk","Egg","Mel","Kalkun","Potet","Gresskar","Grønne bønner","Tranebær","Mais"],"m":["Stekt kalkun","Stekt mais","Gresskarostekake","Bønnegrateng","Tranebærbrød","Potetmos"]},"fr":{"title":"Planificateur de cuisine Kingshot","sub":"Saisissez la quantité de chaque ingrédient que vous avez. Le planificateur trouve l'ensemble de plats qui utilise le plus d'ingrédients.","h_ing":"Vos ingrédients","clear":"Tout effacer","h_plan":"Meilleur plan","h_left":"Restes","h_need":"Ce qui manque pour tout utiliser","meals":"plats cuisinés","used":"ingrédients utilisés sur {total}","eff":"efficacité","none":"Il ne reste rien.","enter":"Saisissez vos ingrédients pour voir ce qui manque.","ok":"Rien ne manque : le plan ci-dessus utilise déjà tout.","get":"Procurez-vous {n} de plus au total (minimum) pour tout utiliser :","cook":"Cuisinez ensuite :","lang":"Langue","n":["Beurre","Épices","Eau","Lait","Œuf","Farine","Dinde","Pomme de terre","Citrouille","Haricots verts","Canneberges","Maïs"],"m":["Dinde rôtie","Maïs rôti","Cheesecake à la citrouille","Gratin de haricots","Pain aux canneberges","Purée de pommes de terre"]}};
+let DAILY=50;try{const v=parseInt(localStorage.getItem('ks-daily'),10);if(v>=0&&v<=200)DAILY=v}catch(e){}
+const dIn=document.getElementById('dailyN');dIn.value=DAILY;
+dIn.addEventListener('input',()=>{DAILY=Math.min(200,Math.max(0,Math.floor(Number(dIn.value))||0));try{localStorage.setItem('ks-daily',DAILY)}catch(e){}render()});
+const I18N={"en":{"title":"Kingshot Cooking Planner","sub":"Enter how many of each ingredient you have. The planner finds the set of meals that uses the most ingredients.","h_ing":"Your ingredients","clear":"Clear all","h_plan":"What to cook now","h_left":"Leftovers","h_need":"What's missing to use everything","meals":"meals to cook","used":"ingredients used of {total}","eff":"efficiency","none":"Nothing left over.","enter":"Enter your ingredients to see what is missing.","ok":"Nothing missing: your current plan above already uses everything.","get":"Get {n} more in total (the minimum) to use everything:","cook":"Then cook:","lang":"Language","n":["Butter","Seasonings","Water","Milk","Egg","Flour","Turkey","Potato","Pumpkin","Corn","Green Beans","Cranberries"],"m":["Roast Turkey","Roasted Corn","Pumpkin Cheesecake","Bean Casserole","Cranberry Bread","Mashed Potato"],"h_day":"Daily plan","daily":"Requests left today","after":"Meals you can cook: {from} → {to} (+{d})","spare":"{n} spare (they won't add a meal yet).","next":"Ingredients needed for one more meal: {n}.","need2":"After today, you'd still need {n} more in total to use everything:","ok2":"After today, nothing would be missing: everything gets used.","mode":"Goal","m_bal":"Balance my stock for future days","m_max":"Most meals today","gett":"Get these today:","day_sub":"Two ways to spend your requests. Numbers show now → after getting the ingredients.","d_bal":"Fills the gaps first, so future ingredients all get used.","d_max":"Cooks as many meals as possible right away."},"tr":{"title":"Kingshot Yemek Planlayıcı","sub":"Elinizdeki her malzemenin miktarını girin. Planlayıcı, en çok malzemeyi kullanan yemek kombinasyonunu bulur.","h_ing":"Malzemeleriniz","clear":"Hepsini temizle","h_plan":"Şimdi ne pişirilmeli","h_left":"Artanlar","h_need":"Hepsini kullanmak için eksikler","meals":"pişirilecek yemek","used":"{total} malzemeden kullanılan","eff":"verimlilik","none":"Artan bir şey yok.","enter":"Nelerin eksik olduğunu görmek için malzemelerinizi girin.","ok":"Eksik yok: yukarıdaki plan zaten her şeyi kullanıyor.","get":"Hepsini kullanmak için toplamda {n} malzeme daha edinin (asgari):","cook":"Sonra şunları pişirin:","lang":"Dil","n":["Tereyağı","Baharat","Su","Süt","Yumurta","Un","Hindi","Patates","Balkabağı","Mısır","Yeşil fasulye","Kızılcık"],"m":["Fırında Hindi","Közlenmiş Mısır","Balkabaklı Cheesecake","Fasulye Güveci","Kızılcıklı Ekmek","Patates Püresi"],"h_day":"Günlük plan","daily":"Bugün kalan istek","after":"Pişirebileceğiniz yemek: {from} → {to} (+{d})","spare":"{n} fazla (henüz yeni bir yemek eklemiyor).","next":"Bir yemek daha için gereken malzeme: {n}.","need2":"Bugünden sonra hepsini kullanmak için toplamda {n} malzeme daha gerekir:","ok2":"Bugünden sonra eksik kalmaz: her şey kullanılır.","mode":"Hedef","m_bal":"Stoğumu gelecek günler için dengele","m_max":"Bugün en çok yemek","gett":"Bugün bunları alın:","day_sub":"İsteklerinizi harcamanın iki yolu. Sayılar şimdi → malzemeleri aldıktan sonra.","d_bal":"Önce eksikleri kapatır, böylece gelecekteki malzemelerin hepsi kullanılır.","d_max":"Hemen mümkün olan en çok yemeği pişirir."},"pt":{"title":"Planeador de Culinária Kingshot","sub":"Introduza a quantidade de cada ingrediente que tem. O planeador encontra o conjunto de refeições que usa mais ingredientes.","h_ing":"Os seus ingredientes","clear":"Limpar tudo","h_plan":"O que cozinhar agora","h_left":"Sobras","h_need":"O que falta para usar tudo","meals":"refeições a cozinhar","used":"ingredientes usados de {total}","eff":"eficiência","none":"Não sobra nada.","enter":"Introduza os seus ingredientes para ver o que falta.","ok":"Não falta nada: o plano acima já usa tudo.","get":"Arranje mais {n} no total (o mínimo) para usar tudo:","cook":"Depois cozinhe:","lang":"Idioma","n":["Manteiga","Temperos","Água","Leite","Ovo","Farinha","Peru","Batata","Abóbora","Milho","Feijão-verde","Arandos vermelhos"],"m":["Peru Assado","Milho Assado","Cheesecake de Abóbora","Caçarola de Feijão-verde","Pão de Arando","Puré de Batata"],"h_day":"Plano diário","daily":"Pedidos restantes hoje","after":"Refeições que pode cozinhar: {from} → {to} (+{d})","spare":"{n} a mais (ainda não dão mais uma refeição).","next":"Ingredientes em falta para mais uma refeição: {n}.","need2":"Depois de hoje, ainda faltariam {n} no total para usar tudo:","ok2":"Depois de hoje, não faltaria nada: tudo seria usado.","mode":"Objetivo","m_bal":"Equilibrar o meu stock para os próximos dias","m_max":"Mais refeições hoje","gett":"Obtenha hoje:","day_sub":"Duas formas de gastar os seus pedidos. Os números mostram agora → depois de obter os ingredientes.","d_bal":"Preenche primeiro as lacunas, para que os ingredientes futuros sejam todos usados.","d_max":"Cozinha o máximo de refeições possível de imediato."},"hi":{"title":"Kingshot कुकिंग प्लानर","sub":"आपके पास हर सामग्री कितनी है, दर्ज करें। प्लानर ऐसे व्यंजनों का सेट खोजता है जिनमें सबसे ज़्यादा सामग्री इस्तेमाल हो।","h_ing":"आपकी सामग्री","clear":"सब साफ़ करें","h_plan":"अभी क्या बनाएँ","h_left":"बची हुई सामग्री","h_need":"सब कुछ इस्तेमाल करने के लिए क्या कम है","meals":"बनाने योग्य व्यंजन","used":"{total} में से इस्तेमाल हुई सामग्री","eff":"दक्षता","none":"कुछ भी नहीं बचा।","enter":"क्या कम है यह देखने के लिए अपनी सामग्री दर्ज करें।","ok":"कुछ भी कम नहीं है: ऊपर की योजना में पहले से सब इस्तेमाल हो रहा है।","get":"सब कुछ इस्तेमाल करने के लिए कुल मिलाकर {n} और सामग्री जुटाएँ (न्यूनतम):","cook":"फिर ये बनाएँ:","lang":"भाषा","n":["मक्खन","मसाले","पानी","दूध","अंडा","आटा","टर्की","आलू","कद्दू","मक्का","हरी फलियाँ","क्रैनबेरी"],"m":["रोस्ट टर्की","भुना मक्का","कद्दू चीज़केक","बीन कैसरोल","क्रैनबेरी ब्रेड","मैश किए आलू"],"h_day":"दैनिक योजना","daily":"आज बचे अनुरोध","after":"आप कितने व्यंजन बना सकते हैं: {from} → {to} (+{d})","spare":"{n} अतिरिक्त (इनसे अभी एक और व्यंजन नहीं बनता)।","next":"एक और व्यंजन के लिए ज़रूरी सामग्री: {n}।","need2":"आज के बाद सब कुछ इस्तेमाल करने के लिए कुल {n} सामग्री और चाहिए:","ok2":"आज के बाद कुछ भी कम नहीं रहेगा: सब इस्तेमाल हो जाएगा।","mode":"लक्ष्य","m_bal":"आने वाले दिनों के लिए स्टॉक संतुलित करें","m_max":"आज सबसे ज़्यादा व्यंजन","gett":"आज ये सामग्री लें:","day_sub":"अपने अनुरोध खर्च करने के दो तरीके। संख्याएँ अभी → सामग्री मिलने के बाद दिखाती हैं।","d_bal":"पहले कमी पूरी करता है, ताकि आगे की सारी सामग्री इस्तेमाल हो सके।","d_max":"तुरंत ज़्यादा से ज़्यादा व्यंजन बनाता है।"},"ko":{"title":"Kingshot 요리 플래너","sub":"가지고 있는 재료의 수량을 입력하세요. 가장 많은 재료를 사용하는 요리 조합을 찾아 드립니다.","h_ing":"내 재료","clear":"모두 지우기","h_plan":"지금 요리할 것","h_left":"남은 재료","h_need":"모두 사용하려면 부족한 재료","meals":"조리 가능한 요리","used":"{total}개 중 사용한 재료","eff":"효율","none":"남는 재료가 없습니다.","enter":"부족한 재료를 보려면 재료를 입력하세요.","ok":"부족한 재료가 없습니다. 위 계획이 이미 모든 재료를 사용합니다.","get":"모두 사용하려면 총 {n}개를 더 구하세요 (최소):","cook":"그다음 요리:","lang":"언어","n":["버터","향신료","물","우유","달걀","밀가루","칠면조","감자","호박","옥수수","껍질콩","크랜베리"],"m":["칠면조 구이","구운 옥수수","호박 치즈케이크","콩 캐서롤","크랜베리 빵","으깬 감자"],"h_day":"일일 계획","daily":"오늘 남은 요청","after":"조리 가능한 요리: {from} → {to} (+{d})","spare":"{n}개 남음 (아직 요리를 더 만들 수 없음).","next":"요리 하나를 더 만들기 위해 필요한 재료: {n}개.","need2":"오늘 이후 모두 사용하려면 총 {n}개가 더 필요합니다:","ok2":"오늘 이후에는 부족한 재료가 없습니다. 모두 사용됩니다.","mode":"목표","m_bal":"앞으로를 위해 재고 균형 맞추기","m_max":"오늘 최대한 많은 요리","gett":"오늘 얻을 재료:","day_sub":"요청을 사용하는 두 가지 방법입니다. 숫자는 현재 → 재료를 얻은 후입니다.","d_bal":"부족한 재료를 먼저 채워 앞으로 받는 재료를 모두 쓸 수 있게 합니다.","d_max":"지금 바로 가능한 한 많은 요리를 만듭니다."},"pl":{"title":"Planer gotowania Kingshot","sub":"Wpisz, ile masz każdego składnika. Planer znajdzie zestaw dań, który zużyje jak najwięcej składników.","h_ing":"Twoje składniki","clear":"Wyczyść wszystko","h_plan":"Co ugotować teraz","h_left":"Pozostałe","h_need":"Czego brakuje, by zużyć wszystko","meals":"dań do ugotowania","used":"zużytych składników z {total}","eff":"wydajność","none":"Nic nie zostaje.","enter":"Wpisz składniki, aby zobaczyć, czego brakuje.","ok":"Niczego nie brakuje: powyższy plan już zużywa wszystko.","get":"Zdobądź łącznie {n} więcej (minimum), aby zużyć wszystko:","cook":"Następnie ugotuj:","lang":"Język","n":["Masło","Przyprawy","Woda","Mleko","Jajko","Mąka","Indyk","Ziemniak","Dynia","Kukurydza","Fasolka szparagowa","Żurawina"],"m":["Pieczony indyk","Pieczona kukurydza","Sernik dyniowy","Zapiekanka fasolowa","Chleb żurawinowy","Puree ziemniaczane"],"h_day":"Plan dzienny","daily":"Pozostałe dziś prośby","after":"Dań do ugotowania: {from} → {to} (+{d})","spare":"{n} zapasowych (jeszcze nie dadzą kolejnego dania).","next":"Składniki potrzebne na jeszcze jedno danie: {n}.","need2":"Po dzisiejszym dniu do zużycia wszystkiego brakowałoby jeszcze {n} łącznie:","ok2":"Po dzisiaj niczego nie zabraknie: wszystko zostanie zużyte.","mode":"Cel","m_bal":"Zrównoważ zapasy na kolejne dni","m_max":"Najwięcej dań dziś","gett":"Zdobądź dziś:","day_sub":"Dwa sposoby wykorzystania próśb. Liczby pokazują stan teraz → po zdobyciu składników.","d_bal":"Najpierw uzupełnia braki, aby wszystkie przyszłe składniki się przydały.","d_max":"Gotuje od razu jak najwięcej dań."},"no":{"title":"Kingshot matplanlegger","sub":"Skriv inn hvor mye du har av hver ingrediens. Planleggeren finner settet med retter som bruker flest ingredienser.","h_ing":"Dine ingredienser","clear":"Tøm alt","h_plan":"Hva du kan lage nå","h_left":"Rester","h_need":"Hva som mangler for å bruke alt","meals":"retter å lage","used":"ingredienser brukt av {total}","eff":"effektivitet","none":"Ingenting til overs.","enter":"Skriv inn ingrediensene dine for å se hva som mangler.","ok":"Ingenting mangler: planen over bruker allerede alt.","get":"Skaff {n} til til sammen (minimum) for å bruke alt:","cook":"Lag deretter:","lang":"Språk","n":["Smør","Krydder","Vann","Melk","Egg","Mel","Kalkun","Potet","Gresskar","Mais","Grønne bønner","Tranebær"],"m":["Stekt kalkun","Stekt mais","Gresskarostekake","Bønnegrateng","Tranebærbrød","Potetmos"],"h_day":"Dagsplan","daily":"Forespørsler igjen i dag","after":"Retter du kan lage: {from} → {to} (+{d})","spare":"{n} til overs (gir ikke en ekstra rett ennå).","next":"Ingredienser som trengs for en rett til: {n}.","need2":"Etter i dag trenger du fortsatt {n} til til sammen for å bruke alt:","ok2":"Etter i dag mangler ingenting: alt blir brukt.","mode":"Mål","m_bal":"Balanser lageret for kommende dager","m_max":"Flest mulig retter i dag","gett":"Hent disse i dag:","day_sub":"To måter å bruke forespørslene dine på. Tallene viser nå → etter at du har fått ingrediensene.","d_bal":"Fyller hullene først, slik at alle fremtidige ingredienser blir brukt.","d_max":"Lager så mange retter som mulig med en gang."},"fr":{"title":"Planificateur de cuisine Kingshot","sub":"Saisissez la quantité de chaque ingrédient que vous avez. Le planificateur trouve l'ensemble de plats qui utilise le plus d'ingrédients.","h_ing":"Vos ingrédients","clear":"Tout effacer","h_plan":"Que cuisiner maintenant","h_left":"Restes","h_need":"Ce qui manque pour tout utiliser","meals":"plats à cuisiner","used":"ingrédients utilisés sur {total}","eff":"efficacité","none":"Il ne reste rien.","enter":"Saisissez vos ingrédients pour voir ce qui manque.","ok":"Rien ne manque : le plan ci-dessus utilise déjà tout.","get":"Procurez-vous {n} de plus au total (minimum) pour tout utiliser :","cook":"Cuisinez ensuite :","lang":"Langue","n":["Beurre","Épices","Eau","Lait","Œuf","Farine","Dinde","Pomme de terre","Citrouille","Maïs","Haricots verts","Canneberges"],"m":["Dinde rôtie","Maïs rôti","Cheesecake à la citrouille","Gratin de haricots","Pain aux canneberges","Purée de pommes de terre"],"h_day":"Plan quotidien","daily":"Demandes restantes aujourd'hui","after":"Plats réalisables : {from} → {to} (+{d})","spare":"{n} en trop (pas encore un plat de plus).","next":"Ingrédients nécessaires pour un plat de plus : {n}.","need2":"Après aujourd'hui, il manquerait encore {n} au total pour tout utiliser :","ok2":"Après aujourd'hui, rien ne manquerait : tout serait utilisé.","mode":"Objectif","m_bal":"Équilibrer mon stock pour les jours suivants","m_max":"Un maximum de plats aujourd'hui","gett":"Récupérez aujourd'hui :","day_sub":"Deux façons d'utiliser vos demandes. Les chiffres montrent maintenant → après avoir obtenu les ingrédients.","d_bal":"Comble d'abord les manques pour que tous les futurs ingrédients servent.","d_max":"Cuisine tout de suite un maximum de plats."}};
 const NATIVE={"en": "English", "tr": "Türkçe", "pt": "Português", "hi": "हिन्दी", "ko": "한국어", "pl": "Polski", "no": "Norsk", "fr": "Français"};
 let L=I18N.en;
 const t=k=>L[k]||I18N.en[k];
